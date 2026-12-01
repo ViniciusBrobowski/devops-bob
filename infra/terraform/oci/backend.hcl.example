@@ -1,0 +1,3 @@
+# Copie para backend.hcl (ignorado pelo git) e preencha com os outputs do bootstrap.
+bucket    = "tfstate"
+namespace = "SEU_NAMESPACE"
