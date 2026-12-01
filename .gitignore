@@ -1,0 +1,51 @@
+# --- Terraform ---
+# State: contém segredos em texto puro. Vive no bucket remoto, nunca no git.
+*.tfstate
+*.tfstate.*
+# Cache de providers e módulos
+.terraform/
+# Plans salvos também contêm valores sensíveis
+*.tfplan
+tfplan
+crash.log
+crash.*.log
+override.tf
+override.tf.json
+*_override.tf
+*_override.tf.json
+# Valores de variáveis: ignorados por padrão, versione só o .example
+*.tfvars
+*.tfvars.json
+!*.tfvars.example
+# NÃO ignorar .terraform.lock.hcl: ele trava os providers por hash e vai pro git.
+
+# --- Segredos e credenciais ---
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+*.p12
+*.pfx
+# Config e chaves da OCI
+.oci/
+oci_api_key*
+# Token e arquivos do Vault
+.vault-token
+*.vault-token
+
+# --- Go ---
+*.exe
+*.test
+*.out
+/bin/
+/dist/
+vendor/
+
+# --- Editor e sistema ---
+.idea/
+.vscode/
+*.swp
+.DS_Store
+Thumbs.db
+desktop.ini

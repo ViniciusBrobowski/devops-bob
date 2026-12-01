@@ -1,0 +1,179 @@
+# Aprendizado: pontos para revisar
+
+Tópicos em que travei ou errei. Revisar antes de entrevistas e ao fim de cada fase.
+
+## Terraform: state remoto, lock e segredos
+
+**Pergunta:** no state remoto, o que protege o acesso e evita dois `apply`
+simultâneos? Qual o papel do lock?
+
+**Status:** não soube responder (fase 0).
+
+**Resumo para revisar:**
+- O state é o mapa entre o código (`.tf`) e os recursos reais. Sem ele o
+  Terraform não sabe o que já existe e tende a recriar ou duplicar.
+- **Lock:** antes de `plan`/`apply`, o Terraform pega um lock no backend.
+  Se outro `apply` já está rodando, o segundo espera ou falha. Sem lock, dois
+  applies simultâneos corrompem o state ou criam recursos duplicados. Em
+  state em git não existe lock.
+- **Proteção de acesso:** o backend remoto controla quem lê/escreve (token,
+  IAM), criptografa em repouso e guarda versões do state para rollback.
+- **Segredos:** o state guarda valores em texto puro (senhas geradas, chaves).
+  Por isso não vai para o git, nem em repositório privado. Se já foi,
+  considerar rotacionar o que estava lá. Self-hosted privado reduz o risco,
+  mas não elimina: quem tem acesso ao repo lê o segredo, e ele fica no
+  histórico.
+
+**Referência:** documentação oficial do Terraform, seções "State" e "Backends"
+**[a conferir os detalhes do backend que eu escolher no projeto]**.
+
+## Serviços que compartilham banco e migração de schema
+
+**Pergunta:** se `api` e `outbox-worker` leem e escrevem nas mesmas tabelas, são
+mesmo serviços independentes? O que acontece com a migração de schema se um
+deles ficar numa versão antiga?
+
+**Status:** não soube responder (fase 0).
+
+**Resumo para revisar:**
+- Dois processos que compartilham tabelas estão **acoplados pelo banco**. O
+  schema é o contrato entre eles. Separar os deploys não os torna independentes.
+- Num deploy gradual (rolling), as versões **nova e antiga convivem** por um
+  tempo, mesmo com um só `go.mod`. Se a migração renomeia ou remove uma coluna
+  que a versão antiga ainda usa, ela quebra.
+- Se quem quebra é o worker de outbox, as mudanças param de sair para os
+  canais: risco para I2 (nada confirmado se perde) e I4 (reconciliação).
+- Padrão para isso: **expand/contract** (migração compatível com a versão
+  anterior). Expandir (adicionar coluna nullable), migrar os dados e o código,
+  e só depois contrair (remover o que não é mais usado), em deploys separados.
+- Separar por **unidade de deploy** é seguro. Separar o **domínio de dados** do
+  ledger (reserva e saldo) em bancos distintos não é: I1 e I5 exigem a decisão
+  numa só transação no PostgreSQL.
+
+**Referência:** buscar "expand and contract migrations" e a documentação de
+transações do PostgreSQL **[a conferir as fontes]**.
+
+## Mensageria: confirmação de offset, idempotência e dual write
+
+**Perguntas:** (1) se o consumidor grava no banco e cai antes de confirmar o
+offset, o que acontece quando volta? (2) por que o outbox existe em vez de a API
+publicar direto no Kafka depois de gravar?
+
+**Status:** (1) resposta parcial, o Kafka não avisa que a gravação foi feita;
+(2) não soube responder (fase 0).
+
+**Resumo para revisar:**
+- Quem confirma é o **consumidor**, ao fazer commit do offset. O Kafka não sabe
+  se a gravação no banco aconteceu.
+- Commit **depois** de processar: se cair no meio, a mensagem volta e é
+  reprocessada (pelo menos uma vez, risco de duplicar). Commit **antes**: se
+  cair, a mensagem se perde (no máximo uma vez).
+- Como o reprocessamento acontece, o efeito precisa ser **idempotente**: uma
+  chave única do evento, gravada na **mesma transação** do efeito, e
+  `INSERT ... ON CONFLICT DO NOTHING`. Isso é a invariante I3.
+- **Dual write:** gravar no banco e publicar no broker são dois sistemas sem
+  transação em comum. Cair entre os dois deixa o estado inconsistente: gravou e
+  não publicou (perde o evento, quebra I2 e I4), ou publicou e a gravação falhou
+  (evento fantasma).
+- **Outbox:** o evento é gravado numa tabela, na **mesma transação** da mudança
+  de negócio. Um worker publica depois, com entrega pelo menos uma vez.
+
+**Referência:** buscar "transactional outbox pattern" e "dual write problem"
+**[a conferir as fontes]**.
+
+## Idempotência: chave e efeito na mesma transação
+
+**Pergunta:** e se a chave de idempotência fosse gravada numa transação separada
+do efeito?
+
+**Status:** respondi sobre falha de serviço e latência, não sobre atomicidade
+(fase 0).
+
+**Resumo para revisar:**
+- Efeito na transação A e chave na B, com queda entre as duas: o efeito foi
+  aplicado, a chave não foi gravada, a mensagem volta e o efeito se **duplica**
+  (quebra I3).
+- Ordem inversa (chave primeiro, efeito depois): a chave diz "já processei", mas
+  o efeito falhou e **se perde** (quebra I2).
+- Solução: efeito e chave na **mesma transação**, com unique constraint na chave.
+
+**Referência:** documentação de transações e de `INSERT ... ON CONFLICT` do
+PostgreSQL **[a conferir as fontes]**.
+
+## Outbox: por que a entrega é "pelo menos uma vez"
+
+**Pergunta:** o worker lê a linha pendente, publica e depois marca como enviada.
+Se cair entre publicar e marcar, o que acontece quando volta?
+
+**Status:** respondi sobre confirmação falsa ao cliente, não sobre a
+republicação (fase 0).
+
+**Resumo para revisar:**
+- A confirmação ao cliente acontece **depois do commit** da transação que gravou
+  a mudança e a linha do outbox. Por isso ela é verdadeira: o outbox existe para
+  evitar a confirmação falsa (I2).
+- Queda entre publicar e marcar: a linha continua "pendente", o worker reinicia,
+  lê de novo e **publica de novo**. O canal recebe a mesma mensagem duas vezes.
+- Por isso o consumidor precisa ser idempotente (I3). O outbox troca "pode perder"
+  por "pode duplicar".
+- A mesma duplicação acontece se a publicação deu certo mas o ack se perdeu (timeout).
+
+## Helm antes do Argo CD
+
+**Pergunta:** por que o Argo CD entra só depois de fazer `helm install` à mão?
+
+**Status:** respondi que sem isso eu não entenderia o Helm; faltou o papel do Argo CD (fase 2).
+
+**Resumo para revisar:**
+- O Argo CD **não** roda `helm install`: ele renderiza o chart (como `helm template`) e aplica o YAML.
+- O Helm continua sendo a linguagem do app: values, templates, helpers, dependências.
+- Sem entender o chart, não dá para depurar "OutOfSync" nem o que foi renderizado.
+
+**Referência:** documentação oficial do Helm e do Argo CD (Helm) **[a conferir os detalhes]**.
+
+## Falha de um nó único e as invariantes
+
+**Pergunta:** no k3s de um nó, qual invariante fica mais exposta numa queda do nó?
+
+**Status:** chutei I1 e I3; os mais expostos são I2 e I4 (fase 2).
+
+**Resumo para revisar:**
+- Nó fora: nada é aceito, então I1 vale por omissão. I3 é protegida pela chave de idempotência na mesma transação.
+- I2: se o Postgres está no nó e o disco/volume se perde, movimentos confirmados somem.
+- I4: o outbox para e os canais divergem até a reconciliação.
+- O que decide: onde o Postgres guarda os dados e se há backup ou réplica fora do nó.
+
+## Por que regra de segurança vira ADR
+
+**Pergunta:** por que NetworkPolicy/RBAC viram ADR em vez de só YAML?
+
+**Status:** não soube responder (fase 2).
+
+**Resumo para revisar:**
+- O YAML diz o quê; o ADR diz por quê: ameaça coberta, alternativas descartadas, custo.
+- Default-deny quebra coisas; sem o ADR, alguém remove a regra "para funcionar".
+- Em entrevista, o que se defende é a decisão, não o arquivo.
+
+## Persistência do Postgres: volume não é backup
+
+**Pergunta:** como proteger I2 se o Postgres roda no único nó do k3s?
+
+**Status:** respondi "volume no disco da instância"; faltou separar do ciclo de vida da instância e o backup (fase 2).
+
+**Resumo para revisar:**
+- Disco local/boot costuma morrer com a instância. Usar block volume separado, com `prevent_destroy` no Terraform **[a conferir o comportamento na OCI]**.
+- Volume não é backup: corrupção e erro lógico se replicam. Precisa de base backup + arquivamento de WAL no Object Storage (point-in-time recovery).
+- Backup sem teste de restauração não conta; vira game day.
+- k3s: `local-path` usa o disco do nó; estudar PV, PVC e StorageClass.
+- Define o RPO; vira ADR de persistência e backup.
+
+## Retenção por lifecycle rule e falha silenciosa de backup
+
+**Pergunta:** por que a retenção fica numa lifecycle rule e não num `delete` no script? E o que `Forbid` muda?
+
+**Status:** respondi custo acumulado (risco inverso) e que o segundo Job não roda (certo); faltou o risco real (fase 2).
+
+**Resumo para revisar:**
+- Lifecycle por idade apaga mesmo se o backup falhar: falha silenciosa por dias leva a zero backups. Precisa de alerta de idade do último backup bem-sucedido.
+- `delete` no script: risco de apagar o antigo antes de o novo estar gravado e verificado.
+- `Forbid` pula o segundo run, mas um Job travado bloqueia todos os seguintes; usar `activeDeadlineSeconds` e o alerta.
