@@ -177,3 +177,15 @@ republicação (fase 0).
 - Lifecycle por idade apaga mesmo se o backup falhar: falha silenciosa por dias leva a zero backups. Precisa de alerta de idade do último backup bem-sucedido.
 - `delete` no script: risco de apagar o antigo antes de o novo estar gravado e verificado.
 - `Forbid` pula o segundo run, mas um Job travado bloqueia todos os seguintes; usar `activeDeadlineSeconds` e o alerta.
+
+## Perda do state local do bootstrap
+
+**Pergunta:** se o state local do bootstrap se perder, o que acontece com o bucket do state?
+
+**Status:** não soube responder (fase 0).
+
+**Resumo para revisar:**
+- O bucket continua existindo; o que se perde é o mapa entre o código e o recurso.
+- Próximo `apply` tenta criar o bucket de novo e falha (nome já existe).
+- Solução: `terraform import` para religar o bucket ao código **[a conferir a sintaxe do recurso na OCI]**.
+- Prevenção: `prevent_destroy` no bucket e cópia do state local fora do git.
