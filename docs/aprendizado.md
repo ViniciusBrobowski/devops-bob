@@ -200,3 +200,22 @@ republicação (fase 0).
 - `fetch-depth: 0`: baixa o histórico inteiro; o gitleaks procura **segredos** (não vulnerabilidades) em commits antigos. O checkout padrão pega só o último commit.
 - `persist-credentials: false`: o checkout não deixa o GITHUB_TOKEN gravado na config do git, para passos seguintes ou Actions maliciosas não o usarem para push. Não tem relação com hash.
 - `checkFile` acha as linhas `uses:`; `checkUses` só julga o valor (função pura, fácil de testar).
+
+## Mover o bucket de compartment e menor privilégio no IAM
+
+**Perguntas:** (1) se o plan mostrar "must be replaced" ao mover o bucket, o que protege o state? (2) por que a política dá só permissões de objeto, e não acesso total ao Object Storage?
+
+**Status:** não soube responder (fase 0).
+
+**Resumo para revisar:**
+- `prevent_destroy` faz o plan/apply **falhar com erro** antes de recriar o bucket; nada é apagado. O versionamento é a segunda camada (recuperar versões do objeto).
+- Menor privilégio: se a chave do grupo vazar ou for mal usada, ela só mexe nos objetos daquele bucket. Não apaga bucket, não toca em outros buckets nem em outros serviços. Limita o estrago (blast radius).
+- Políticas IAM da OCI só concedem acesso (não negam); administradores da tenancy continuam com acesso total.
+
+## Propagação de IAM e o que "funciona" quando você é admin
+
+**Status:** observado na prática (fase 0).
+
+**Resumo para revisar:**
+- Mudanças de compartment e de política levam alguns minutos para valer; o erro 404 `BucketNotFound` da OCI significa "não existe **ou** sem autorização" (não revela qual).
+- Como sou administrador, nenhum teste meu prova a política do grupo: o acesso passaria de qualquer jeito. Prova de menor privilégio exige um usuário só do grupo.

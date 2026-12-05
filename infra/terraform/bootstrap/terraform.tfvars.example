@@ -1,4 +1,7 @@
 # Copie para terraform.tfvars (ignorado pelo git) e preencha.
-region         = "sa-saopaulo-1" # exemplo; use a sua
-compartment_id = "ocid1.compartment.oc1..EXEMPLO"
-bucket_name    = "tfstate"
+region           = "sa-vinhedo-1" # exemplo; use a sua
+tenancy_ocid     = "ocid1.tenancy.oc1..EXEMPLO"
+user_ocid        = "ocid1.user.oc1..EXEMPLO"
+compartment_name = "DunaCloud"
+bucket_name      = "tfstate"
+group_name       = "duna-tf-state"
