@@ -266,3 +266,15 @@ republicação (fase 0).
 - Orçamento da OCI só alerta. O limite que impede é quota de compartment (ex.: máximo de OCPUs A1) **[a conferir a sintaxe]**.
 - `ignore_changes = [members]`: Terraform não vigia mais quem está no grupo; mudança manual no console passa batida. Conferir membros à mão.
 - "Ler o status e depois decidir" tem corrida. A transição de estado é um `UPDATE ... WHERE id = X AND status = 'criada'` e conferir as linhas afetadas (0 = transição inválida). Mesmo padrão do saldo.
+
+## Ledger imutável x saldo editável
+
+**Pergunta:** por que o saldo pode ser editado e o ledger não, e o que garante que não divirjam?
+
+**Status:** acertei o porquê do ledger; faltou o resto (fase 1).
+
+**Resumo para revisar:**
+- Ledger = história (imutável, fonte da verdade). Saldo = estado atual (derivado, mutável).
+- Se o saldo se perder, reconstrói-se somando o ledger; o contrário não vale.
+- Garantia: ledger + saldo na mesma transação (atomicidade) e checagem periódica soma(ledger) = saldo (relaciona com a I4).
+- Defesa do ledger: trigger agora; permissões do usuário da aplicação (só INSERT/SELECT) como camada principal depois.
