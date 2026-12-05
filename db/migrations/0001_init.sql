@@ -48,3 +48,16 @@ CREATE TABLE evento_processado (
     resultado   JSONB NOT NULL,
     criado_em   TIMESTAMPTZ NOT NULL DEFAULT now()
 );
+
+-- Ledger imutável (I2): bloqueia UPDATE e DELETE, inclusive para o dono do banco
+-- (que ainda pode desligar o trigger). Camada extra; a principal será por
+-- permissões (usuário da aplicação só com INSERT e SELECT), ver ADR futuro.
+CREATE FUNCTION ledger_imutavel() RETURNS trigger AS $$
+BEGIN
+    RAISE EXCEPTION 'ledger é imutável (% bloqueado)', TG_OP;
+END;
+$$ LANGUAGE plpgsql;
+
+CREATE TRIGGER ledger_sem_update_delete
+    BEFORE UPDATE OR DELETE ON ledger
+    FOR EACH ROW EXECUTE FUNCTION ledger_imutavel();
