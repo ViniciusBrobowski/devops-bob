@@ -219,3 +219,39 @@ republicação (fase 0).
 **Resumo para revisar:**
 - Mudanças de compartment e de política levam alguns minutos para valer; o erro 404 `BucketNotFound` da OCI significa "não existe **ou** sem autorização" (não revela qual).
 - Como sou administrador, nenhum teste meu prova a política do grupo: o acesso passaria de qualquer jeito. Prova de menor privilégio exige um usuário só do grupo.
+
+## Concorrência (I1) x idempotência (I3) e saldo guardado x calculado
+
+**Perguntas:** saldo somado do ledger ou guardado? Idempotência resolve duas reservas simultâneas?
+
+**Status:** saldo somado (custo de latência, mas não resolve a corrida); idempotência para a corrida: não soube (fase 1).
+
+**Resumo para revisar:**
+- Somar o ledger não evita a corrida: duas transações leem o mesmo valor. O padrão é ledger imutável + saldo guardado atualizado na mesma transação, com checagem periódica (soma do ledger = saldo).
+- Concorrência (compradores diferentes, mesmo item) é resolvida com decisão atômica no banco: `UPDATE ... SET disponivel = disponivel - n WHERE ... AND disponivel >= n` e conferir as linhas afetadas.
+- Idempotência (mesmo evento repetido) é outro problema: chave única gravada na mesma transação do efeito.
+- Saldo guardado no Postgres não quebra a I5.
+
+**Referência:** documentação do PostgreSQL sobre travas de linha, `UPDATE` e níveis de isolamento **[a conferir as fontes]**.
+
+## RabbitMQ: ack, redelivery e idempotência no consumidor
+
+**Pergunta:** se o canal recebe a mensagem e cai antes do ack, o que acontece?
+
+**Status:** não soube responder (fase 1).
+
+**Resumo para revisar:**
+- Sem ack, o broker recoloca a mensagem na fila e entrega de novo (pelo menos uma vez).
+- Por isso o consumidor precisa ser idempotente (I3), mesmo com broker: o repetido é inevitável.
+- Mesma lógica do outbox: troca "pode perder" por "pode duplicar".
+
+## Constraints no banco: CHECK e UNIQUE como última barreira
+
+**Perguntas:** (1) por que `CHECK (disponivel >= 0)` se o `UPDATE ... WHERE` já protege? (2) por que a chave do evento é `UNIQUE` no banco e não só no código?
+
+**Status:** (1) acertei (dupla validação); (2) não soube (fase 1).
+
+**Resumo para revisar:**
+- Defesa em profundidade: a condição do UPDATE cobre o caminho normal; o CHECK cobre bug futuro, correção manual e outras queries.
+- "Checar e depois gravar" no código tem corrida (dois requests veem "não existe" ao mesmo tempo). O UNIQUE faz o Postgres rejeitar o segundo de forma atômica.
+- Padrão: `INSERT ... ON CONFLICT DO NOTHING` e conferir as linhas afetadas (0 = já processado).
