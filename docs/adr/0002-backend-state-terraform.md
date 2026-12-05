@@ -1,6 +1,6 @@
 # 0002: Backend do state do Terraform no OCI Object Storage
 
-Status: proposto.
+Status: aceito.
 
 ## Contexto
 O state do Terraform guarda segredos em texto puro e precisa de lock para evitar
@@ -17,6 +17,8 @@ infraestrutura principal está na OCI.
 - O bucket do state é criado em `infra/terraform/bootstrap`, com state **local**
   que nunca vai para o git (`.gitignore`).
 - O state nunca vai para o git.
+- Acesso ao bucket restrito a **membros de um grupo IAM** (a implementar, com o
+  compartment dedicado; detalhes em ADR próprio).
 
 ## Alternativas
 - State no git: sem lock, segredos no histórico. Descartada.
