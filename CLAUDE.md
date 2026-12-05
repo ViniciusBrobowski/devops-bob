@@ -1,7 +1,7 @@
 # Instruções para o assistente
 
-Este repositório é um **projeto de portfólio e de aprendizado**: um hub de
-estoque multicanal, feito para praticar DevOps, DevSecOps e AppSec e para
+Este repositório é o **Duna Cloud**, um **projeto de portfólio e de
+aprendizado** (parte do meu PDI): um hub de estoque multicanal, feito para praticar DevOps, DevSecOps e AppSec e para
 **testar failover com medição**. O autor está estudando vários dos tópicos
 abaixo. O objetivo é que ele aprenda e consiga defender cada decisão em
 entrevista, não que o projeto saia pronto o mais rápido possível.
@@ -123,7 +123,16 @@ informados das mudanças e avisam o hub das vendas. Os canais são **simulados**
 
 O cluster é **k3s sobre instâncias da OCI** (não OKE), provisionado com
 Terraform. Começa com um único nó; alta disponibilidade só na fase 4.
-O núcleo em Go fica enxuto (reserva, ledger, outbox, um canal simulado);
+**Prazo:** apresentar no começo de março de 2027 (o prazo final do PDI é
+31/03/2027). O escopo do domínio, em ordem de prioridade:
+- **A (núcleo):** API, ledger, reserva, outbox e idempotência, com um teste de
+  concorrência do último item.
+- **C (canais com defeitos):** dois canais simulados, um lento e um que
+  duplica entregas. Exige retry com espera, limite de tentativas e fila de
+  mensagens mortas.
+- **B (reserva com expiração):** a reserva vale por N minutos; se o canal não
+  confirma, o saldo volta. É o primeiro item a ser cortado se o prazo apertar
+  (decidir na semana 8).
 Redis e MongoDB são opcionais e entram só se sobrar tempo.
 Helm: primeiro consumo charts prontos (Prometheus, Vault) com `helm install`
 à mão; só depois escrevo o chart do hub. O Argo CD entra depois disso, para
@@ -175,9 +184,9 @@ o GitOps não virar caixa-preta.
 - Fase 3: segurança do cluster e supply chain. RBAC, NetworkPolicy, Pod
   Security, SBOM, cosign, verificação de assinatura na admissão, gates no
   pipeline.
-- Fase 4: borda (AWS Lambda/SQS, se a conta voltar), HA do k3s, SLOs e game
-  days de failover.
-- Fase 5: AppSec enxuto, com relatório de ataque ao próprio produto e à
+- Fase 4 (**extra, depois da apresentação**): borda (AWS Lambda/SQS, se a
+  conta voltar), HA do k3s, SLOs e game days de failover.
+- Fase 5 (**extra, depois da apresentação**): AppSec enxuto, com relatório de ataque ao próprio produto e à
   plataforma.
 
 Detalhes, game days e ADRs: `docs/roadmap.md`.

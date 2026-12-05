@@ -189,3 +189,14 @@ republicação (fase 0).
 - Próximo `apply` tenta criar o bucket de novo e falha (nome já existe).
 - Solução: `terraform import` para religar o bucket ao código **[a conferir a sintaxe do recurso na OCI]**.
 - Prevenção: `prevent_destroy` no bucket e cópia do state local fora do git.
+
+## Go e CI: defer, init sem backend, fetch-depth, persist-credentials
+
+**Status:** respondi com confusão em 4 de 6 (fase 0).
+
+**Resumo para revisar:**
+- `defer f.Close()`: fecha o arquivo quando a função termina, em qualquer caminho (inclusive `return` de erro). Não "garante o processo".
+- `terraform init -backend=false` no CI: sem credencial da OCI, o init falharia ao conectar no bucket; com a flag só baixa providers, o que o `validate` precisa.
+- `fetch-depth: 0`: baixa o histórico inteiro; o gitleaks procura **segredos** (não vulnerabilidades) em commits antigos. O checkout padrão pega só o último commit.
+- `persist-credentials: false`: o checkout não deixa o GITHUB_TOKEN gravado na config do git, para passos seguintes ou Actions maliciosas não o usarem para push. Não tem relação com hash.
+- `checkFile` acha as linhas `uses:`; `checkUses` só julga o valor (função pura, fácil de testar).

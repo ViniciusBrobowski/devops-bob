@@ -17,6 +17,8 @@ override.tf.json
 *.tfvars
 *.tfvars.json
 !*.tfvars.example
+# Config parcial do backend (bucket e namespace da conta): só o .example vai pro git
+backend.hcl
 # NÃO ignorar .terraform.lock.hcl: ele trava os providers por hash e vai pro git.
 
 # --- Segredos e credenciais ---
