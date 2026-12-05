@@ -255,3 +255,14 @@ republicação (fase 0).
 - Defesa em profundidade: a condição do UPDATE cobre o caminho normal; o CHECK cobre bug futuro, correção manual e outras queries.
 - "Checar e depois gravar" no código tem corrida (dois requests veem "não existe" ao mesmo tempo). O UNIQUE faz o Postgres rejeitar o segundo de forma atômica.
 - Padrão: `INSERT ... ON CONFLICT DO NOTHING` e conferir as linhas afetadas (0 = já processado).
+
+## Limite de custo, ignore_changes e transição de estado atômica
+
+**Perguntas:** (1) o que impede custo após o alerta de 100%? (2) o que o `ignore_changes` deixa de vigiar? (3) como evitar confirmar uma reserva já cancelada?
+
+**Status:** (1) parcial ("limit budget"); (2) não soube; (3) direção certa, faltou a atomicidade (fase 1).
+
+**Resumo para revisar:**
+- Orçamento da OCI só alerta. O limite que impede é quota de compartment (ex.: máximo de OCPUs A1) **[a conferir a sintaxe]**.
+- `ignore_changes = [members]`: Terraform não vigia mais quem está no grupo; mudança manual no console passa batida. Conferir membros à mão.
+- "Ler o status e depois decidir" tem corrida. A transição de estado é um `UPDATE ... WHERE id = X AND status = 'criada'` e conferir as linhas afetadas (0 = transição inválida). Mesmo padrão do saldo.
