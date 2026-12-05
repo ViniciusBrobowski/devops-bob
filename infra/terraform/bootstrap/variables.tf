@@ -30,3 +30,14 @@ variable "group_name" {
   type        = string
   default     = "duna-tf-state"
 }
+
+variable "budget_amount" {
+  description = "Teto mensal do orçamento, na moeda da conta (inteiro)."
+  type        = number
+  default     = 50
+}
+
+variable "alert_email" {
+  description = "E-mail que recebe os alertas de custo. Só no terraform.tfvars (ignorado pelo git)."
+  type        = string
+}

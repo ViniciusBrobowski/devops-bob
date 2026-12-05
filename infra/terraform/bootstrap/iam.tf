@@ -27,6 +27,13 @@ resource "oci_identity_domains_group" "tf_state" {
     value = data.oci_identity_domains_users.me.users[0].id
     ocid  = var.user_ocid
   }
+
+  # O serviço acrescenta o schema OCITags por conta própria, e o provider não
+  # devolve o membro já existente: sem isso, todo plan mostraria uma diferença
+  # falsa. A associação inicial do usuário é feita na criação do grupo.
+  lifecycle {
+    ignore_changes = [schemas, members]
+  }
 }
 
 # Política na tenancy, limitada ao compartment e ao bucket do state.
