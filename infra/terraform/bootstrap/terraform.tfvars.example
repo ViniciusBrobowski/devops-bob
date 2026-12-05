@@ -5,3 +5,6 @@ user_ocid        = "ocid1.user.oc1..EXEMPLO"
 compartment_name = "DunaCloud"
 bucket_name      = "tfstate"
 group_name       = "duna-tf-state"
+
+alert_email   = "voce@example.com"
+budget_amount = 50
