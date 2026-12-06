@@ -278,3 +278,25 @@ republicação (fase 0).
 - Se o saldo se perder, reconstrói-se somando o ledger; o contrário não vale.
 - Garantia: ledger + saldo na mesma transação (atomicidade) e checagem periódica soma(ledger) = saldo (relaciona com a I4).
 - Defesa do ledger: trigger agora; permissões do usuário da aplicação (só INSERT/SELECT) como camada principal depois.
+
+## SQL parametrizado e recusa como resultado de negócio
+
+**Perguntas:** (1) por que `$1`, `$2` e não valor na string? (2) se o saldo é insuficiente, o evento recusado fica gravado?
+
+**Status:** (1) não soube; (2) intuição certa, mas o esqueleto desfazia tudo com o Rollback (fase 1).
+
+**Resumo para revisar:**
+- Parâmetros (`$1`) enviam comando e valores separados: o valor nunca vira SQL (evita SQL injection). Nunca concatenar string em SQL.
+- "Sem saldo" é resultado de negócio, não erro de sistema. Se retornar erro antes do Commit, o `defer Rollback` desfaz inclusive o `evento_processado`, e a repetição do evento recusado seria tratada como nova (quebra a I3).
+- Padrão: gravar o resultado "recusada", dar Commit, e só então devolver o erro de negócio ao chamador.
+
+## Reserva atômica: ON CONFLICT, commit na recusa e teste de mutação
+
+**Perguntas:** (1) por que `ON CONFLICT DO NOTHING` e não SELECT antes? (2) por que Commit no caso "sem saldo"? (3) o que a mutação diz sobre o teste de concorrência?
+
+**Status:** não soube responder nenhuma das três (fase 1).
+
+**Resumo para revisar:**
+- SELECT antes de gravar tem corrida (dois pedidos veem "não existe" juntos). `ON CONFLICT DO NOTHING` é uma operação atômica: 0 linhas afetadas = evento repetido; o segundo pedido espera o primeiro terminar.
+- Recusa por falta de saldo é resultado de negócio. Sem Commit, o `defer Rollback` desfaz o registro do evento e a repetição seria tratada como nova (quebra a I3 para recusados). Padrão: gravar "recusada", Commit, devolver o erro depois.
+- Mutação: quebrar a regra de propósito e ver o teste falhar prova que o teste não é vazio. No caso, o `CHECK` do banco foi a segunda barreira (defesa em profundidade).
