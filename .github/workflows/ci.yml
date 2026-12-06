@@ -61,3 +61,39 @@ jobs:
         run: |
           terraform init -backend=false
           terraform validate
+
+  testes:
+    name: Testes de integração (Postgres)
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        # Imagem fixada por digest, como as Actions (regra do repositório).
+        image: postgres:19@sha256:4ea94de574c17f0372722806c949757050fbb1cd7648410fe45d6bba275cc00e
+        env:
+          # Credencial de TESTE: o serviço só existe dentro do runner, que é
+          # descartado ao fim do job. Não é um segredo real.
+          POSTGRES_PASSWORD: teste-ci
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+      - name: Aplicar a migração
+        env:
+          PGPASSWORD: teste-ci
+        run: psql -h localhost -U postgres -v ON_ERROR_STOP=1 -f db/migrations/0001_init.sql
+      # O teste do último item em paralelo (I1) roda aqui a cada PR.
+      # -race liga o detector de corrida de dados do Go.
+      - name: Testes (com detector de corrida)
+        env:
+          DATABASE_URL: postgres://postgres:teste-ci@localhost:5432/postgres
+        run: go test ./internal/... -race -count=1 -v
