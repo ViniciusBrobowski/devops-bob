@@ -80,6 +80,16 @@ jobs:
           --health-interval 5s
           --health-timeout 5s
           --health-retries 10
+      # O nome do job continua "(Postgres)" porque é um check obrigatório no ruleset.
+      rabbitmq:
+        image: rabbitmq:4-alpine@sha256:c71e1fed771e837b535e8dc6f54f09b6048190b71e85003d02afc07e6542f0df
+        ports:
+          - 5672:5672
+        options: >-
+          --health-cmd "rabbitmq-diagnostics -q ping"
+          --health-interval 10s
+          --health-timeout 10s
+          --health-retries 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -87,13 +97,19 @@ jobs:
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: go.mod
-      - name: Aplicar a migração
+      - name: Aplicar as migrações
         env:
           PGPASSWORD: teste-ci
-        run: psql -h localhost -U postgres -v ON_ERROR_STOP=1 -f db/migrations/0001_init.sql
-      # O teste do último item em paralelo (I1) roda aqui a cada PR.
+        run: |
+          for f in db/migrations/*.sql; do
+            psql -h localhost -U postgres -v ON_ERROR_STOP=1 -f "$f"
+          done
+      # O teste do último item em paralelo (I1) e os do outbox rodam aqui a cada PR.
       # -race liga o detector de corrida de dados do Go.
+      # -p 1: os pacotes dividem o mesmo banco e limpam tabelas; rodam em série.
       - name: Testes (com detector de corrida)
         env:
           DATABASE_URL: postgres://postgres:teste-ci@localhost:5432/postgres
-        run: go test ./internal/... -race -count=1 -v
+          # Credencial padrão (guest) de um broker efêmero do runner; não é segredo real.
+          RABBITMQ_URL: amqp://guest:guest@localhost:5672/
+        run: go test ./internal/... -race -p 1 -count=1 -v

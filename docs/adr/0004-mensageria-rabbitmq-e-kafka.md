@@ -1,6 +1,7 @@
 # 0004: Mensageria: RabbitMQ na entrega e Kafka como log de eventos
 
-Status: proposto.
+Status: aceito para o **RabbitMQ**. O Kafka continua como extra, decidido depois
+do RabbitMQ funcionar.
 
 ## Contexto
 O worker do outbox precisa entregar as mudanças de saldo aos canais (pelo menos

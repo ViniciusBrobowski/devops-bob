@@ -300,3 +300,26 @@ republicação (fase 0).
 - SELECT antes de gravar tem corrida (dois pedidos veem "não existe" juntos). `ON CONFLICT DO NOTHING` é uma operação atômica: 0 linhas afetadas = evento repetido; o segundo pedido espera o primeiro terminar.
 - Recusa por falta de saldo é resultado de negócio. Sem Commit, o `defer Rollback` desfaz o registro do evento e a repetição seria tratada como nova (quebra a I3 para recusados). Padrão: gravar "recusada", Commit, devolver o erro depois.
 - Mutação: quebrar a regra de propósito e ver o teste falhar prova que o teste não é vazio. No caso, o `CHECK` do banco foi a segunda barreira (defesa em profundidade).
+
+## Liveness x readiness e banco fora do ar
+
+**Pergunta:** com o banco fora por 2 minutos, o que acontece com os Pods, o /healthz e o /readyz?
+
+**Status:** acertei a parada de tráfego (readiness); errei que os Pods reiniciariam (fase 1).
+
+**Resumo para revisar:**
+- `/healthz` (liveness) é simples e não olha dependências: falhar reinicia o container. `/readyz` (readiness) olha o banco: falhar tira o Pod do balanceamento, sem reiniciar.
+- Se o liveness checasse o banco, uma queda do banco reiniciaria todos os Pods em loop (CrashLoopBackOff), piorando a recuperação.
+- Com o banco de volta, o readiness passa e o tráfego retorna sozinho.
+
+## RabbitMQ: confirms, mandatory, duplicatas e backoff
+
+**Perguntas:** (1) publisher confirms x mandatory; (2) worker cai entre publicar e marcar; (3) por que a espera cresce e tem variação aleatória.
+
+**Status:** (1) não soube; (2) parcial; (3) acertei (fase 1).
+
+**Resumo para revisar:**
+- Exchange recebe, routing key decide a fila, fila guarda até o consumidor dar ack.
+- Publisher confirms: o broker confirma que recebeu e guardou. `mandatory`: o broker devolve a mensagem se nenhuma fila a recebe. Sem o segundo, o broker confirma e descarta em silêncio (perda que parece sucesso).
+- Queda entre publicar e marcar: a linha segue pendente e é publicada de novo, uma vez a mais por queda; não depende de MaxTentativas (que conta falhas de publicação). O consumidor descarta repetidas pelo message_id (= id da linha do outbox).
+- Backoff crescente + jitter: dá tempo para a causa passar e evita que vários workers tentem juntos (efeito manada).
