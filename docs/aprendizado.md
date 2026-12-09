@@ -323,3 +323,15 @@ republicação (fase 0).
 - Publisher confirms: o broker confirma que recebeu e guardou. `mandatory`: o broker devolve a mensagem se nenhuma fila a recebe. Sem o segundo, o broker confirma e descarta em silêncio (perda que parece sucesso).
 - Queda entre publicar e marcar: a linha segue pendente e é publicada de novo, uma vez a mais por queda; não depende de MaxTentativas (que conta falhas de publicação). O consumidor descarta repetidas pelo message_id (= id da linha do outbox).
 - Backoff crescente + jitter: dá tempo para a causa passar e evita que vários workers tentem juntos (efeito manada).
+
+## Consumidor: mensagem inválida x falha passageira, ack e routing key compartilhada
+
+**Perguntas:** (1) por que inválida vai para as mortas e falha do Redis volta para a fila? (2) por que `nack` seria pior para versão antiga? (3) dois canais com a mesma routing key, quem recebe?
+
+**Status:** (2) acertei; (1) intuição certa, explicação do Redis errada; (3) errei (fase 1).
+
+**Resumo para revisar:**
+- Inválida = defeito da mensagem (nunca funciona): fila de mortas. Falha passageira = defeito do ambiente (Redis fora): devolver à fila depois de uma pausa. Tudo nas mortas perde avisos válidos numa queda curta; tudo devolvido faz a inválida voltar para sempre.
+- Versão antiga é tratada, não é erro: `ack`. Com `nack`+requeue ela volta e é ignorada de novo, em laço infinito.
+- Exchange topic: cada fila ligada recebe uma cópia (A e B recebem). Dois consumidores na MESMA fila dividem as mensagens (cada uma vai para um só). Sem fila ligada: `NO_ROUTE`, a mensagem volta ao worker.
+- Fila sem consumidor cresce para sempre; em produção limitar com TTL ou tamanho máximo.
