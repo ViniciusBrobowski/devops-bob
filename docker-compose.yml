@@ -1,0 +1,44 @@
+# Ambiente de desenvolvimento LOCAL do Duna Cloud: PostgreSQL e RabbitMQ.
+# Subir:    docker compose up -d
+# Derrubar: docker compose down        (mantém os dados)
+# Zerar:    docker compose down -v     (apaga os dados e refaz as migrações)
+#
+# As credenciais abaixo são só de desenvolvimento local: as portas ficam presas
+# em 127.0.0.1, ou seja, só o seu computador acessa. Nunca reaproveite em outro lugar.
+# As imagens são fixadas por digest, como no CI.
+
+services:
+  postgres:
+    image: postgres:19@sha256:4ea94de574c17f0372722806c949757050fbb1cd7648410fe45d6bba275cc00e
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: dev-local
+      POSTGRES_DB: duna
+    ports:
+      - "127.0.0.1:5432:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql
+      - ./db/migrations:/migrations:ro
+      - ./docker/initdb:/docker-entrypoint-initdb.d:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres -d duna"]
+      interval: 5s
+      timeout: 5s
+      retries: 12
+
+  rabbitmq:
+    image: rabbitmq:4-management-alpine@sha256:74a59d9520d8b80f11871ba942e8a63645050b6500b5b74c22475c91ac4ad089
+    ports:
+      - "127.0.0.1:5672:5672"     # AMQP
+      - "127.0.0.1:15672:15672"   # tela web (usuário guest, senha guest)
+    volumes:
+      - rabbitdata:/var/lib/rabbitmq
+    healthcheck:
+      test: ["CMD", "rabbitmq-diagnostics", "-q", "ping"]
+      interval: 10s
+      timeout: 10s
+      retries: 10
+
+volumes:
+  pgdata:
+  rabbitdata:

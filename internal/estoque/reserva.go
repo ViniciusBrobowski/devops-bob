@@ -62,14 +62,17 @@ func (s *Servico) Reservar(ctx context.Context, p PedidoReserva) (reservaID int6
 	}
 
 	// 2. Decisão atômica do saldo (I1): confere e desconta numa única instrução.
-	tag, err = tx.Exec(ctx,
+	//    RETURNING devolve o saldo já descontado; ele vai no aviso aos canais.
+	var disponivel int64
+	err = tx.QueryRow(ctx,
 		`UPDATE saldo
 		    SET disponivel = disponivel - $1, reservado = reservado + $1
-		  WHERE produto_id = $2 AND disponivel >= $1`, p.Quantidade, p.ProdutoID)
-	if err != nil {
+		  WHERE produto_id = $2 AND disponivel >= $1
+		  RETURNING disponivel`, p.Quantidade, p.ProdutoID).Scan(&disponivel)
+	if err != nil && !errors.Is(err, pgx.ErrNoRows) {
 		return 0, fmt.Errorf("descontar saldo: %w", err)
 	}
-	if tag.RowsAffected() == 0 {
+	if errors.Is(err, pgx.ErrNoRows) { // nenhuma linha atualizada = sem saldo
 		// Sem saldo é um RESULTADO de negócio, não uma falha: grava a recusa e
 		// confirma a transação, para uma repetição receber a mesma resposta.
 		if _, err := tx.Exec(ctx,
@@ -93,16 +96,23 @@ func (s *Servico) Reservar(ctx context.Context, p PedidoReserva) (reservaID int6
 	}
 
 	// 4. Ledger (histórico, I2) e outbox (aviso aos canais), na MESMA transação.
-	if _, err := tx.Exec(ctx,
+	//    O id do ledger é a "versão" do saldo: para o mesmo produto, a trava da
+	//    linha em saldo faz os ids crescerem na ordem em que as reservas confirmam.
+	var versao int64
+	if err := tx.QueryRow(ctx,
 		`INSERT INTO ledger (produto_id, tipo, quantidade, evento_id)
-		 VALUES ($1, 'reserva', $2, $3)`,
-		p.ProdutoID, p.Quantidade, p.EventoID); err != nil {
+		 VALUES ($1, 'reserva', $2, $3) RETURNING id`,
+		p.ProdutoID, p.Quantidade, p.EventoID).Scan(&versao); err != nil {
 		return 0, fmt.Errorf("gravar ledger: %w", err)
 	}
 
+	// O aviso leva o saldo ABSOLUTO e a versão, e não "diminua N". Assim o canal
+	// pode ignorar repetidas e fora de ordem sem estragar o estado.
 	payload, err := json.Marshal(map[string]int64{
 		"produto_id": p.ProdutoID,
 		"reserva_id": reservaID,
+		"disponivel": disponivel,
+		"versao":     versao,
 	})
 	if err != nil {
 		return 0, err

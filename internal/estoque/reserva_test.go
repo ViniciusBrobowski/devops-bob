@@ -160,3 +160,89 @@ func TestReservar_UltimoItemEmParalelo(t *testing.T) {
 		t.Errorf("reservas = %d; esperava 1", n)
 	}
 }
+
+// O aviso aos canais leva o saldo absoluto e a versão (id do ledger).
+func TestReservar_AvisoLevaSaldoAbsolutoEVersao(t *testing.T) {
+	svc, pool := novoServico(t, 5)
+	for i := 1; i <= 3; i++ {
+		_, err := svc.Reservar(context.Background(), estoque.PedidoReserva{
+			EventoID: fmt.Sprintf("e%d", i), ProdutoID: 1, Quantidade: 1, Canal: "canal-a",
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	rows, err := pool.Query(context.Background(),
+		`SELECT (payload->>'disponivel')::bigint, (payload->>'versao')::bigint
+		   FROM outbox ORDER BY id`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer rows.Close()
+	esperado := []int64{4, 3, 2} // saldo depois de cada reserva
+	var ultimaVersao int64
+	i := 0
+	for rows.Next() {
+		var disp, versao int64
+		if err := rows.Scan(&disp, &versao); err != nil {
+			t.Fatal(err)
+		}
+		if disp != esperado[i] {
+			t.Errorf("aviso %d: disponivel = %d; esperava %d", i, disp, esperado[i])
+		}
+		if versao <= ultimaVersao {
+			t.Errorf("aviso %d: versao %d não é maior que a anterior (%d)", i, versao, ultimaVersao)
+		}
+		ultimaVersao = versao
+		i++
+	}
+	if i != 3 {
+		t.Fatalf("avisos = %d; esperava 3", i)
+	}
+}
+
+// Em paralelo, ordenando os avisos pela versão, o saldo tem de descer sem
+// pular nem repetir: a ordem das versões é a ordem em que as reservas confirmaram.
+// É isso que permite ao canal usar "aplica só se a versão for maior".
+func TestReservar_VersaoSegueAOrdemDoSaldoEmParalelo(t *testing.T) {
+	const total = 30
+	svc, pool := novoServico(t, total)
+
+	var wg sync.WaitGroup
+	for i := 0; i < total; i++ {
+		wg.Add(1)
+		go func(i int) {
+			defer wg.Done()
+			if _, err := svc.Reservar(context.Background(), estoque.PedidoReserva{
+				EventoID: fmt.Sprintf("p%d", i), ProdutoID: 1, Quantidade: 1, Canal: "canal-a",
+			}); err != nil {
+				t.Errorf("reserva %d: %v", i, err)
+			}
+		}(i)
+	}
+	wg.Wait()
+
+	rows, err := pool.Query(context.Background(),
+		`SELECT (payload->>'disponivel')::bigint
+		   FROM outbox ORDER BY (payload->>'versao')::bigint`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer rows.Close()
+	esperado := int64(total - 1)
+	n := 0
+	for rows.Next() {
+		var disp int64
+		if err := rows.Scan(&disp); err != nil {
+			t.Fatal(err)
+		}
+		if disp != esperado {
+			t.Fatalf("na posição %d (por versão) disponivel = %d; esperava %d", n, disp, esperado)
+		}
+		esperado--
+		n++
+	}
+	if n != total {
+		t.Errorf("avisos = %d; esperava %d", n, total)
+	}
+}
