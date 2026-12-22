@@ -48,7 +48,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: ViniciusBrobowski/duna-security@a54a3c6e8c38c770b236fb9a58425758a45ce68a # merge do PR #1
+      - uses: ViniciusBrobowski/duna-security@6e86b64615cb2d4e4c9e09fa3ae638ef54c8e177 # merge do PR #3
         with:
           semgrep-registry-rules: "p/golang p/security-audit p/terraform"
 
