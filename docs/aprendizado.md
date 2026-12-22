@@ -335,3 +335,20 @@ republicação (fase 0).
 - Versão antiga é tratada, não é erro: `ack`. Com `nack`+requeue ela volta e é ignorada de novo, em laço infinito.
 - Exchange topic: cada fila ligada recebe uma cópia (A e B recebem). Dois consumidores na MESMA fila dividem as mensagens (cada uma vai para um só). Sem fila ligada: `NO_ROUTE`, a mensagem volta ao worker.
 - Fila sem consumidor cresce para sempre; em produção limitar com TTL ou tamanho máximo.
+
+## Argo CD: quem renderiza e quem compara
+
+**Pergunta:** qual componente do Argo CD renderiza o chart e qual compara o resultado com o cluster?
+
+**Status:** errei: respondi que quem renderiza é o `argocd-server` e que o resultado seria o `dex-server` (semana 5).
+
+**Resumo para revisar:**
+- **`repo-server` renderiza.** Clona o Git e gera o YAML final (roda o equivalente a `helm template` com os values).
+- **`application-controller` compara e aplica.** Pega o YAML do `repo-server`, compara com o que está vivo no cluster e decide `Synced` ou `OutOfSync`. Também executa o sync e o `selfHeal`.
+- **`argocd-server`** é a API e a interface (e o que a CLI chama): autentica e mostra. Não renderiza nem compara.
+- **`dex-server`** é só login (SSO), sem relação com o resultado do deploy.
+- `redis` é cache do Argo CD (não é o Redis do canal). `applicationset-controller` gera Applications a partir de um modelo. `notifications-controller` envia alertas (candidato ao alerta futuro).
+- Fluxo: `Git → repo-server (renderiza) → application-controller (compara com o cluster) → cluster`.
+- Onde olhar quando algo falha: erro ao gerar o chart (como o `required image.tag`) aparece no log do **`repo-server`**; diferença entre Git e cluster, no do **`application-controller`**. O `argocd-server` quase nunca é o culpado.
+
+**Referência:** documentação oficial do Argo CD, seção de arquitetura **[a conferir os detalhes]**.
