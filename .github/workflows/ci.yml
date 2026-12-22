@@ -37,6 +37,40 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
+  # Segurança: os dois jobs abaixo BLOQUEIAM o merge (exit-code 1) para severidade
+  # HIGH ou CRITICAL. No Trivy só entram achados com correção disponível
+  # (ignore-unfixed). Alerta (Slack/e-mail) fica para uma fase futura.
+  # O job de imagem entra junto com o Dockerfile do hub.
+  trivy:
+    name: Trivy (dependências e Terraform)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        with:
+          version: v0.77.0 # versão do Trivy, fixada de propósito
+          scan-type: fs
+          scan-ref: .
+          scanners: vuln,misconfig
+          severity: HIGH,CRITICAL
+          ignore-unfixed: true
+          exit-code: "1"
+
+  semgrep:
+    name: Semgrep (análise estática de código)
+    runs-on: ubuntu-latest
+    # Imagem oficial fixada por tag e digest (1.190.0). Sem login e sem enviar métricas.
+    container:
+      image: semgrep/semgrep:1.190.0@sha256:7addb2e70ff1a67e571b3b5ace219c6148b3cb0ba533008a6e1cf5d6ef164402
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Semgrep
+        run: semgrep scan --config p/golang --config p/security-audit --config p/terraform --error --metrics=off .
+
   terraform:
     name: Terraform (fmt e validate)
     runs-on: ubuntu-latest

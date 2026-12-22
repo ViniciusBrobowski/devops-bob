@@ -9,7 +9,9 @@ import (
 	"context"
 	"fmt"
 	"log/slog"
-	"math/rand/v2"
+	// Falso positivo: o rand só espalha (jitter) as esperas de retry; não gera token,
+	// chave nem nada que um atacante ganhe ao prever.
+	"math/rand/v2" // nosemgrep: go.lang.security.audit.crypto.math_random.math-random-used
 	"time"
 
 	"github.com/jackc/pgx/v5"
