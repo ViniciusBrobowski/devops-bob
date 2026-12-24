@@ -352,3 +352,78 @@ republicação (fase 0).
 - Onde olhar quando algo falha: erro ao gerar o chart (como o `required image.tag`) aparece no log do **`repo-server`**; diferença entre Git e cluster, no do **`application-controller`**. O `argocd-server` quase nunca é o culpado.
 
 **Referência:** documentação oficial do Argo CD, seção de arquitetura **[a conferir os detalhes]**.
+
+## GitOps: a própria Application também precisa de dono (app-of-apps)
+
+**Perguntas:** (1) por que o pod não trocou sozinho depois do merge do PR do chart? (2) devemos deixar o Argo CD gerenciar também os objetos `Application`?
+
+**Status:** dúvidas suas durante os testes do canal (sem quiz); a segunda ideia estava certa (dez/2026).
+
+**Resumo para revisar:**
+- Mudar o **values** de um app chega sozinho: o Argo CD lê o arquivo do Git a cada ~3 min. Mudar o **commit do chart** não chegou: ele mora no objeto `Application`, e esse objeto era aplicado à mão. O Git dizia `15d9b70`, o cluster seguia no chart antigo e o Argo CD dizia `Synced`, porque comparava o que o objeto mandava.
+- **App-of-apps:** uma Application raiz (`apps-homolog`) lê a pasta `apps/homolog/` e cria as outras. Mudar um app passa a ser só um PR. Provado duas vezes: o KEDA apareceu sozinho, e a troca do commit do chart chegou sozinha.
+- **A raiz é ponto sensível.** Quem mergeia em `apps/` cria Applications. Por isso: projeto próprio que só pode criar objetos `Application`, e o projeto `default` trancado (por padrão ele aceita qualquer repositório e destino, uma escalada de privilégio).
+- **`prune: false` na raiz:** apagar o arquivo não apaga o app, porque removê-lo levaria junto o que ele criou (Redis e RabbitMQ sem persistência).
+- **Ovo e galinha:** os projetos e a raiz continuam aplicados à mão; alguém precisa criar a primeira.
+- **Ordem de chegada:** o commit do chart (atualizado pela raiz) e os values (lidos da `main` pelo app) andam em velocidades diferentes. Mudar os dois no mesmo PR deixou o canal `Degraded` por alguns minutos (values novos com o chart velho).
+
+**Referência:** ADR 0008.
+
+## Autoscaling por fila: KEDA, HPA e o selfHeal
+
+**Perguntas:** (1) por que escalar pela fila e não pela CPU? (2) por que o pod demorava a subir e o que fazer antes de uma rajada? (3) o cron do KEDA é a ferramenta certa?
+
+**Status:** ideia sua (escalar pela fila e pré-aquecer antes de uma virada de Black Friday); a pergunta sobre a ferramenta foi boa (dez/2026).
+
+**Resumo para revisar:**
+- Canal de fila é limitado por **espera e I/O**, não por CPU: com a fila crescendo, a CPU ficaria baixa e o HPA por CPU não escalaria. O KEDA lê o tamanho da fila (`QueueLength`, que por HTTP conta prontas **mais** não confirmadas) e o HPA calcula `réplicas = fila / queueLength`.
+- **`selfHeal` x autoscaler:** com o autoscaling ligado, o Deployment **não pode** fixar `replicas` no Git; o `selfHeal` derrubaria os pods que o autoscaler criou.
+- **O KEDA roda em outro namespace.** O nome curto `rabbitmq` só resolve dentro de `duna`; do namespace do KEDA deu `lookup ... server misbehaving`. Precisa do nome completo `rabbitmq.duna.svc.cluster.local`.
+- **Subida em degraus:** observado 5 para 10 para 20 para 70, a cada ~15 s (dobra; o padrão do HPA, **[a conferir]**). **Descida:** o HPA espera ~5 min usando a **maior** recomendação recente (`ScaleDownStabilized`); nunca desce de imediato.
+- **Cron do KEDA** sobe um **piso** de réplicas numa janela, antes da fila encher (o HPA usa o **maior** entre os gatilhos). Observado: com a janela aberta, o canal desceu de 5 para 3, não para 1. É a ferramenta certa para pico **previsível** e declarada no Git; pico inesperado depende do gatilho da fila. Um CronJob mexendo em `minReplicas` brigaria com o `selfHeal`.
+- **Dimensionar é conta:** `queueLength` = vazão de um pod x tempo de escoamento tolerado. Com o canal lento (5 s por aviso), um pod faz 0,2 aviso/s; 70 pods fazem ~14/s e não davam conta de ~17/s de entrada (`ScalingLimited: TooManyReplicas`). O teto de réplicas é decisão de capacidade, não de ferramenta.
+- **Cada pod segura até 10 mensagens em processamento** (`prefetch`); por isso o "em processamento" da fila é ~10 por pod.
+- **O que o teste não provou:** a subida foi rápida (~1 s) porque a imagem (5 MB) já estava no nó e o Go sobe em milissegundos. Não representa a OCI (nó novo, imagem fria). Para isso o cron existe.
+
+**Referência:** documentação oficial do KEDA (escaladores `rabbitmq` e `cron`) **[a conferir o que o cron faz fora da janela]**; ADR 0008.
+
+## Redis: timeout, latência e o que fazer se virar gargalo
+
+**Perguntas:** (1) por que cada tentativa de retry levava 8 a 21 s? (2) o que significa a saída do `redis-cli --latency`? (3) dá para ver o histórico do Redis? (4) se o Redis virar gargalo, só ampliar recursos ou montar cluster?
+
+**Status:** dúvidas suas durante o teste de retry e a rajada (dez/2026).
+
+**Resumo para revisar:**
+- **Timeout:** o go-redis tenta conectar **5 vezes** (`DialerRetries`), até **5 s** cada (`DialTimeout`). Como o consumidor processa uma mensagem por vez, uma mensagem presa parava a fila inteira. Conserto em duas camadas: prazo por operação (3 s) e timeouts curtos no cliente. A doc do go-redis avisa que o prazo no contexto não interrompe os dials em segundo plano.
+- **`--latency`:** colunas **mínimo, máximo, média (ms) e nº de amostras**. Observado sob 70 pods: média 0,23 ms, máximo 11,8 ms. O `SLOWLOG` registra só o tempo de **execução** do comando; o `PING` mede ida e volta e inclui a **espera** na fila do Redis (um comando por vez), por isso um pico de 11 ms pode não ser um comando lento. Hipótese não confirmada: o `fork` do snapshot RDB.
+- **Histórico:** o Redis não guarda série temporal. O `INFO` é uma foto (contadores acumulados desde que subiu); o `SLOWLOG` guarda só comandos acima de 10 ms; o monitor de latência vem **desligado** (`latency-monitor-threshold 0`). Para curvas no tempo: Prometheus e Grafana com o `redis_exporter`.
+- **Ruído:** ~99% dos comandos eram `PING` do readiness dos pods; o trabalho real do canal é uma fração mínima.
+- **Se virar gargalo, em ordem de custo:** (1) **medir** (latência, ops/s, `SLOWLOG`) antes de agir; (2) **ampliar recursos** (vertical), o primeiro a tentar; (3) **Sentinel** (alta disponibilidade e leitura em réplicas, mas **escrita continua em um só nó**, então não resolve gargalo de escrita); (4) **Redis Cluster** (divide as chaves, escala escrita). Nossa chave `canal:<canal>:saldo:<produto>` é uma por produto e vai como `KEYS` do script Lua, então o modelo já é compatível com sharding. O custo do cluster é o cliente em modo cluster e o orçamento de CPU e memória da OCI Always Free.
+
+## ReplicaSets, Helm e imagens prontas
+
+**Perguntas:** (1) por que há tantos ReplicaSets no ambiente? (2) por que criamos coisas a partir do Helm? (3) por que não usar a imagem pronta direto no Argo CD?
+
+**Status:** dúvidas suas ao olhar a interface do Argo CD (dez/2026).
+
+**Resumo para revisar:**
+- **ReplicaSet** é o registro de uma versão do template do pod. Cada mudança no template (imagem, variável, probe) cria um novo e escala o antigo para 0, que fica guardado para rollback. O Kubernetes mantém os últimos **10** (`revisionHistoryLimit`). Por isso viu 7 (rev 1 a 8) com um só pod vivo. No nosso fluxo o rollback é por Git, então o histórico serve pouco.
+- **O Argo CD não implanta imagens, e sim manifestos** (YAML de Deployment, Service...), vindos de Git, de um chart Helm ou do Kustomize. Uma imagem sozinha não diz réplicas, porta, variáveis, probes nem Secret. O chart é o jeito de entregar a imagem com a configuração certa.
+- **Imagens prontas já usamos:** Redis, RabbitMQ e KEDA vêm de imagens oficiais, entregues por charts de terceiros. Só o **canal** tem imagem própria (código nosso), construída no CI e publicada no GHCR.
+- **O ScaledObject mora no chart do canal** porque pertence ao app (nome do alvo, fila, credencial), é opcional por ambiente (`autoscaling.enabled`) e precisa concordar com o Deployment sobre quem manda no `replicas`.
+- **Por que Helm e não YAML solto:** values por ambiente, flags (`lento`, `duplica`, `autoscaling`), e o mesmo chart servindo homologação e produção.
+
+## Observabilidade vem antes do AIOps
+
+**Pergunta:** como colocar AIOps no ambiente e mostrar ao time de DevOps qual foi o gargalo depois de uma rajada?
+
+**Status:** ideia sua (dez/2026).
+
+**Resumo para revisar:**
+- Hoje o gargalo só apareceu porque a mão rodou `kubectl`, `rabbitmqctl` e `redis-cli`, e o histórico se perdeu. **Sem métricas guardadas não há o que analisar.**
+- Camadas: (1) **observabilidade** (Prometheus, Grafana, `/metrics` no canal, exporters); (2) **relatório de gargalo por regras** (método USE: utilização, saturação, erros por componente), determinístico e auditável; (3) **IA** sobre o relatório estruturado, para narrar e recomendar, em somente leitura.
+- **A IA fica fora do caminho do estoque:** saldo e ledger continuam determinísticos. Só números agregados e anonimizados vão a um LLM externo (nada de logs brutos, Secrets nem topologia).
+- Registrado no roadmap como candidato, dentro do prazo só se sobrar tempo depois do hub no cluster.
+
+**Referência:** `docs/roadmap.md`, seção "Observabilidade e AIOps (candidatos)".
+
