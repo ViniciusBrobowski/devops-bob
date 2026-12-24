@@ -16,6 +16,7 @@ Cada decisão de arquitetura ou de regra automática vira um arquivo
 - 0005: controle de custo e limites de recurso
 - 0006: GitOps com Argo CD e repositório duna-gitops
 - 0007: ambientes (homolog e prod), promoção de imagem e Argo CD Image Updater
+- 0008: Application raiz (app-of-apps), KEDA e autoscaling do canal
 
 Decisões pendentes: acesso do pipeline ao Vault; divisão do hub (duna-core) e dos
 canais simulados em repositórios (o duna-gitops foi decidido no 0006).
