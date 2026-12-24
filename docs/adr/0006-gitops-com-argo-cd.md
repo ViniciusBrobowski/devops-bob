@@ -62,7 +62,8 @@ Restrições:
 - **Flux em vez de Argo CD:** igualmente válido; o roadmap e o objetivo de aprendizado
   são o Argo CD.
 - **App-of-apps ou ApplicationSet desde já:** com 3 aplicações é abstração a mais.
-  Adotar quando houver mais canais ou ambientes.
+  Adotar quando houver mais canais ou ambientes. (Revisto no ADR 0008: com 5 aplicações o
+  custo de não ter a raiz apareceu.)
 - **Sincronização automática desde o início:** esconde o diff justo quando se está
   aprendendo a ler o Argo CD.
 
